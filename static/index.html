@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI Website Audit Tool</title>
   <style>
-    /* ─── Reset & Base ─────────────────────────────────────── */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
@@ -24,282 +23,184 @@
     }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.6;
       min-height: 100vh;
     }
 
-    /* ─── Layout ───────────────────────────────────────────── */
     .container { max-width: 960px; margin: 0 auto; padding: 40px 24px; }
-
     header { text-align: center; margin-bottom: 40px; }
     header h1 { font-size: 1.8rem; font-weight: 700; letter-spacing: -0.02em; }
     header p { color: var(--muted); margin-top: 6px; font-size: 0.95rem; }
 
-    /* ─── Input Form ───────────────────────────────────────── */
-    .input-group {
-      display: flex;
-      gap: 10px;
-      max-width: 640px;
-      margin: 0 auto 32px;
-    }
+    /* ─── Input ──────────────────────────────── */
+    .input-group { display: flex; gap: 10px; max-width: 640px; margin: 0 auto 32px; }
     .input-group input {
-      flex: 1;
-      padding: 12px 16px;
-      font-size: 0.95rem;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      color: var(--text);
-      outline: none;
+      flex: 1; padding: 12px 16px; font-size: 0.95rem;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); color: var(--text); outline: none;
       transition: border-color 0.2s;
     }
     .input-group input:focus { border-color: var(--accent); }
     .input-group input::placeholder { color: var(--muted); }
 
     .btn {
-      padding: 12px 28px;
-      font-size: 0.95rem;
-      font-weight: 600;
-      background: var(--accent);
-      color: #fff;
-      border: none;
-      border-radius: var(--radius);
-      cursor: pointer;
-      transition: background 0.2s;
+      padding: 12px 28px; font-size: 0.95rem; font-weight: 600;
+      background: var(--accent); color: #fff; border: none;
+      border-radius: var(--radius); cursor: pointer; transition: background 0.2s;
       white-space: nowrap;
     }
     .btn:hover { background: var(--accent-h); }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-    /* ─── Status Steps ─────────────────────────────────────── */
-    .status-container {
-      max-width: 640px;
-      margin: 0 auto 32px;
-      display: none;
-    }
+    /* ─── Status ─────────────────────────────── */
+    .status-container { max-width: 640px; margin: 0 auto 32px; display: none; }
     .status-container.visible { display: block; }
-
-    .step {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 8px 0;
-      color: var(--muted);
-      font-size: 0.9rem;
-      transition: color 0.3s;
-    }
+    .step { display: flex; align-items: center; gap: 10px; padding: 8px 0; color: var(--muted); font-size: 0.9rem; }
     .step.active { color: var(--accent-h); }
-    .step.done   { color: var(--green); }
-
+    .step.done { color: var(--green); }
     .step-icon {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      border: 2px solid currentColor;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.7rem;
-      flex-shrink: 0;
+      width: 22px; height: 22px; border-radius: 50%; border: 2px solid currentColor;
+      display: flex; align-items: center; justify-content: center; font-size: 0.7rem; flex-shrink: 0;
     }
     .step.active .step-icon { animation: pulse 1.2s ease-in-out infinite; }
-    .step.done .step-icon::after { content: '✓'; }
+    .step.done .step-icon::after { content: '\2713'; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50%      { opacity: 0.4; }
-    }
-
-    /* ─── Error ────────────────────────────────────────────── */
+    /* ─── Error ──────────────────────────────── */
     .error-box {
-      background: rgba(239, 68, 68, 0.1);
-      border: 1px solid var(--red);
-      border-radius: var(--radius);
-      padding: 16px 20px;
-      margin-bottom: 24px;
-      display: none;
+      background: rgba(239,68,68,0.1); border: 1px solid var(--red);
+      border-radius: var(--radius); padding: 16px 20px; margin-bottom: 24px; display: none;
     }
     .error-box.visible { display: block; }
     .error-box h3 { color: var(--red); font-size: 0.95rem; margin-bottom: 4px; }
-    .error-box p  { color: var(--muted); font-size: 0.88rem; }
+    .error-box p { color: var(--muted); font-size: 0.88rem; }
 
-    /* ─── Results ───────────────────────────────────────────── */
+    /* ─── Results ─────────────────────────────── */
     .results { display: none; }
     .results.visible { display: block; }
 
     .section-label {
-      font-size: 0.75rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--muted);
-      margin-bottom: 14px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--border);
+      font-size: 0.75rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.08em; color: var(--muted); margin-bottom: 14px;
+      padding-bottom: 8px; border-bottom: 1px solid var(--border);
     }
     .section-label span { color: var(--accent-h); }
 
-    /* ─── Metrics Grid ─────────────────────────────────────── */
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 14px;
-      margin-bottom: 36px;
-    }
-    .metric-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-    }
+    /* ─── Metrics Grid ───────────────────────── */
+    .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 36px; }
+    .metric-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
     .metric-card .label { font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
     .metric-card .value { font-size: 1.5rem; font-weight: 700; }
-    .metric-card .sub   { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+    .metric-card .sub { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
 
-    /* ─── Meta Box ─────────────────────────────────────────── */
-    .meta-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-      margin-bottom: 36px;
-    }
+    /* ─── Meta Box ───────────────────────────── */
+    .meta-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 36px; }
     .meta-box h4 { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
     .meta-box .meta-val { font-size: 0.92rem; margin-bottom: 12px; word-break: break-word; }
     .meta-box .meta-val:last-child { margin-bottom: 0; }
     .meta-box .none { color: var(--muted); font-style: italic; }
 
-    /* ─── CTA Breakdown ────────────────────────────────────── */
-    .cta-breakdown {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-      margin-bottom: 36px;
-    }
+    /* ─── CTA Breakdown ──────────────────────── */
+    .cta-breakdown { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 36px; }
     .cta-breakdown h4 { font-size: 0.9rem; margin-bottom: 10px; }
     .cta-group { margin-bottom: 10px; }
     .cta-group-label { font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
-    .cta-tag {
-      display: inline-block;
-      padding: 3px 10px;
-      border-radius: 20px;
-      font-size: 0.78rem;
-      margin: 2px 4px 2px 0;
-    }
+    .cta-tag { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 0.78rem; margin: 2px 4px 2px 0; }
     .cta-tag.strong { background: rgba(34,197,94,0.15); color: var(--green); }
-    .cta-tag.weak   { background: rgba(239,68,68,0.15); color: var(--red); }
+    .cta-tag.weak { background: rgba(239,68,68,0.15); color: var(--red); }
     .cta-tag.neutral { background: rgba(234,179,8,0.15); color: var(--yellow); }
 
-    /* ─── AI Analysis Cards ────────────────────────────────── */
-    .analysis-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 16px;
-      margin-bottom: 36px;
-    }
-    .analysis-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 20px;
-    }
-    .analysis-card .card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 10px;
-    }
+    /* ─── AI Cards ───────────────────────────── */
+    .analysis-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 36px; }
+    .analysis-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+    .analysis-card .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
     .analysis-card .card-title { font-size: 0.92rem; font-weight: 600; }
-
     .score-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      font-size: 0.85rem;
-      font-weight: 700;
-      flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 36px; height: 36px; border-radius: 50%; font-size: 0.85rem; font-weight: 700; flex-shrink: 0;
     }
-    .score-high   { background: rgba(34,197,94,0.15); color: var(--green); }
-    .score-mid    { background: rgba(234,179,8,0.15); color: var(--yellow); }
-    .score-low    { background: rgba(239,68,68,0.15); color: var(--red); }
-
+    .score-high { background: rgba(34,197,94,0.15); color: var(--green); }
+    .score-mid { background: rgba(234,179,8,0.15); color: var(--yellow); }
+    .score-low { background: rgba(239,68,68,0.15); color: var(--red); }
     .analysis-card .summary { font-size: 0.85rem; color: var(--muted); margin-bottom: 10px; }
     .analysis-card .issues { list-style: none; padding: 0; }
-    .analysis-card .issues li {
-      font-size: 0.83rem;
-      padding: 5px 0;
-      border-top: 1px solid var(--border);
-      color: var(--text);
-    }
-    .analysis-card .issues li::before { content: '→ '; color: var(--accent); }
+    .analysis-card .issues li { font-size: 0.83rem; padding: 5px 0; border-top: 1px solid var(--border); }
+    .analysis-card .issues li::before { content: '\2192 '; color: var(--accent); }
     .analysis-card .metric-ref { font-size: 0.75rem; color: var(--muted); margin-top: 8px; font-style: italic; }
 
-    /* ─── Recommendations ──────────────────────────────────── */
+    /* ─── Recommendations ────────────────────── */
     .recommendations { margin-bottom: 36px; }
     .rec-item {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px 20px;
-      margin-bottom: 10px;
-      display: flex;
-      gap: 14px;
-      align-items: flex-start;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px 20px; margin-bottom: 10px; display: flex; gap: 14px; align-items: flex-start;
     }
     .rec-priority {
-      width: 32px;
-      height: 32px;
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: 0.85rem;
-      flex-shrink: 0;
+      width: 32px; height: 32px; border-radius: 8px; display: flex;
+      align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; flex-shrink: 0;
     }
     .pri-1 { background: rgba(239,68,68,0.15); color: var(--red); }
     .pri-2 { background: rgba(249,115,22,0.15); color: var(--orange); }
     .pri-3 { background: rgba(234,179,8,0.15); color: var(--yellow); }
     .pri-4, .pri-5 { background: rgba(99,102,241,0.15); color: var(--accent-h); }
-
     .rec-body { flex: 1; }
     .rec-cat {
-      display: inline-block;
-      font-size: 0.7rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      padding: 2px 8px;
-      border-radius: 4px;
-      background: rgba(99,102,241,0.12);
-      color: var(--accent-h);
-      margin-bottom: 4px;
+      display: inline-block; font-size: 0.7rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.06em; padding: 2px 8px; border-radius: 4px;
+      background: rgba(99,102,241,0.12); color: var(--accent-h); margin-bottom: 4px;
     }
     .rec-action { font-size: 0.9rem; font-weight: 500; margin-bottom: 4px; }
     .rec-reason { font-size: 0.82rem; color: var(--muted); }
 
-    /* ─── Screenshot Note ──────────────────────────────────── */
-    .screenshot-note {
-      text-align: center;
-      font-size: 0.82rem;
-      color: var(--green);
-      margin-bottom: 20px;
-    }
+    /* ─── Screenshot Note ────────────────────── */
+    .screenshot-note { text-align: center; font-size: 0.82rem; color: var(--green); margin-bottom: 20px; }
+    .log-note { text-align: center; font-size: 0.78rem; color: var(--muted); margin-bottom: 20px; }
 
-    /* ─── Footer ───────────────────────────────────────────── */
+    /* ─── Chat Panel ─────────────────────────── */
+    .chat-panel {
+      display: none; background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); margin-top: 24px; overflow: hidden;
+    }
+    .chat-panel.visible { display: block; }
+    .chat-header {
+      padding: 14px 20px; border-bottom: 1px solid var(--border);
+      font-size: 0.85rem; font-weight: 600; color: var(--accent-h);
+    }
+    .chat-messages {
+      max-height: 400px; overflow-y: auto; padding: 16px 20px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .chat-msg {
+      max-width: 85%; padding: 10px 14px; border-radius: 12px;
+      font-size: 0.88rem; line-height: 1.5; white-space: pre-wrap;
+    }
+    .chat-msg.user {
+      align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px;
+    }
+    .chat-msg.ai {
+      align-self: flex-start; background: var(--bg); border: 1px solid var(--border); border-bottom-left-radius: 4px;
+    }
+    .chat-msg.ai.loading { color: var(--muted); font-style: italic; }
+    .chat-input-row { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
+    .chat-input-row input {
+      flex: 1; padding: 10px 14px; font-size: 0.9rem; background: var(--bg);
+      border: 1px solid var(--border); border-radius: 8px; color: var(--text); outline: none;
+    }
+    .chat-input-row input:focus { border-color: var(--accent); }
+    .chat-input-row input::placeholder { color: var(--muted); }
+    .chat-send {
+      padding: 10px 20px; font-size: 0.85rem; font-weight: 600;
+      background: var(--accent); color: #fff; border: none; border-radius: 8px;
+      cursor: pointer; transition: background 0.2s;
+    }
+    .chat-send:hover { background: var(--accent-h); }
+    .chat-send:disabled { opacity: 0.5; cursor: not-allowed; }
+
     footer {
-      text-align: center;
-      padding-top: 32px;
-      font-size: 0.78rem;
-      color: var(--muted);
-      border-top: 1px solid var(--border);
+      text-align: center; padding-top: 32px; font-size: 0.78rem;
+      color: var(--muted); border-top: 1px solid var(--border);
     }
   </style>
 </head>
@@ -310,106 +211,96 @@
       <p>Enter a URL to get SEO, UX, and conversion insights powered by Gemini 2.5 Flash</p>
     </header>
 
-    <!-- Input -->
     <div class="input-group">
       <input type="url" id="urlInput" placeholder="https://example.com" autocomplete="off">
       <button class="btn" id="auditBtn" onclick="runAudit()">Run Audit</button>
     </div>
 
-    <!-- Status Steps -->
     <div class="status-container" id="statusBox">
       <div class="step" id="step1"><span class="step-icon"></span> Fetching page &amp; taking screenshot...</div>
       <div class="step" id="step2"><span class="step-icon"></span> Extracting metrics from HTML...</div>
       <div class="step" id="step3"><span class="step-icon"></span> Running AI analysis with Gemini 2.5 Flash...</div>
     </div>
 
-    <!-- Error -->
     <div class="error-box" id="errorBox">
       <h3 id="errorTitle">Error</h3>
       <p id="errorMsg"></p>
     </div>
 
-    <!-- Results -->
     <div class="results" id="results">
+      <div class="screenshot-note" id="screenshotNote" style="display:none;"></div>
+      <div class="log-note" id="logNote" style="display:none;"></div>
 
-      <!-- Screenshot Note -->
-      <div class="screenshot-note" id="screenshotNote" style="display:none;">
-        &#10003; Visual analysis included via page screenshot
-      </div>
-
-      <!-- Section 1: Factual Metrics -->
       <div class="section-label">Extracted Data &mdash; <span>No AI</span></div>
-
       <div class="metrics-grid" id="metricsGrid"></div>
       <div class="meta-box" id="metaBox"></div>
       <div class="cta-breakdown" id="ctaBox"></div>
 
-      <!-- Section 2: AI Insights -->
       <div class="section-label">AI Analysis &mdash; <span>Powered by Gemini 2.5 Flash</span></div>
       <div class="analysis-grid" id="analysisGrid"></div>
 
-      <!-- Section 3: Recommendations -->
       <div class="section-label">Top Recommendations</div>
       <div class="recommendations" id="recsContainer"></div>
+
+      <!-- Chat Panel -->
+      <div class="chat-panel" id="chatPanel">
+        <div class="chat-header">Ask anything about this audit</div>
+        <div class="chat-messages" id="chatMessages"></div>
+        <div class="chat-input-row">
+          <input type="text" id="chatInput" placeholder="e.g. How can I fix the SEO score?" autocomplete="off">
+          <button class="chat-send" id="chatSend" onclick="sendChat()">Send</button>
+        </div>
+      </div>
     </div>
 
-    <footer>Built as an internship project &middot; AI Website Audit Tool v1.0</footer>
+    <footer>Built as an internship project &middot; AI Website Audit Tool v2.0</footer>
   </div>
 
   <script>
-    // ─── Helpers ───────────────────────────────────────────────────────────
+    let currentAuditUrl = '';
 
-    function show(el)  { el.classList.add('visible'); }
-    function hide(el)  { el.classList.remove('visible'); }
-    function $(id)     { return document.getElementById(id); }
+    function show(el) { el.classList.add('visible'); }
+    function hide(el) { el.classList.remove('visible'); }
+    function $(id) { return document.getElementById(id); }
 
     function setStep(n) {
       for (let i = 1; i <= 3; i++) {
         const el = $('step' + i);
         el.classList.remove('active', 'done');
-        if (i < n)  el.classList.add('done');
+        if (i < n) el.classList.add('done');
         if (i === n) el.classList.add('active');
       }
     }
 
-    function scoreClass(score) {
-      if (score >= 7) return 'score-high';
-      if (score >= 4) return 'score-mid';
+    function scoreClass(s) {
+      if (s >= 7) return 'score-high';
+      if (s >= 4) return 'score-mid';
       return 'score-low';
     }
 
-    // ─── Main Audit Flow ──────────────────────────────────────────────────
+    // ─── Audit ────────────────────────────────────────────────────────
 
     async function runAudit() {
       const url = $('urlInput').value.trim();
       if (!url) { $('urlInput').focus(); return; }
 
-      // Reset UI
-      hide($('errorBox'));
-      hide($('results'));
+      hide($('errorBox')); hide($('results'));
+      $('chatMessages').innerHTML = '';
       show($('statusBox'));
       $('auditBtn').disabled = true;
-
-      // Step 1: Fetching
       setStep(1);
 
-      try {
-        // Simulate step transitions — the API does all 3 internally
-        // We move steps on a timer so the user sees progress
-        const stepTimer = setTimeout(() => setStep(2), 3000);
-        const stepTimer2 = setTimeout(() => setStep(3), 7000);
+      const t1 = setTimeout(() => setStep(2), 3000);
+      const t2 = setTimeout(() => setStep(3), 7000);
 
+      try {
         const resp = await fetch('/audit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url }),
         });
-
-        clearTimeout(stepTimer);
-        clearTimeout(stepTimer2);
-
+        clearTimeout(t1); clearTimeout(t2);
         const data = await resp.json();
-
         hide($('statusBox'));
 
         if (data.status === 'error') {
@@ -424,11 +315,20 @@
           return;
         }
 
-        // Full success
+        currentAuditUrl = url;
+
+        // Screenshot note
         if (data.screenshot_used) {
           $('screenshotNote').style.display = 'block';
+          $('screenshotNote').innerHTML = '&#10003; Visual analysis included via page screenshot (saved to logs)';
         } else {
           $('screenshotNote').style.display = 'none';
+        }
+
+        // Log note
+        if (data.log_id) {
+          $('logNote').style.display = 'block';
+          $('logNote').textContent = 'Prompt log saved: logs/' + data.log_id + '/';
         }
 
         renderMetrics(data.scraped_metrics);
@@ -436,7 +336,11 @@
         renderRecommendations(data.ai_insights.recommendations);
         show($('results'));
 
+        // Show chat panel
+        show($('chatPanel'));
+
       } catch (err) {
+        clearTimeout(t1); clearTimeout(t2);
         hide($('statusBox'));
         showError('Network Error', err.message || 'Could not reach the server.');
       } finally {
@@ -444,12 +348,7 @@
       }
     }
 
-    // Allow Enter key to trigger audit
-    $('urlInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') runAudit();
-    });
-
-    // ─── Error ────────────────────────────────────────────────────────────
+    $('urlInput').addEventListener('keydown', e => { if (e.key === 'Enter') runAudit(); });
 
     function showError(title, msg) {
       $('errorTitle').textContent = title;
@@ -457,115 +356,80 @@
       show($('errorBox'));
     }
 
-    // ─── Render Metrics ───────────────────────────────────────────────────
+    // ─── Render Metrics ───────────────────────────────────────────────
 
     function renderMetrics(m) {
       const grid = $('metricsGrid');
       grid.innerHTML = '';
-
-      const cards = [
-        { label: 'Word Count', value: m.word_count.toLocaleString(), sub: null },
-        { label: 'Headings', value: `H1: ${m.headings.h1}  H2: ${m.headings.h2}  H3: ${m.headings.h3}`, sub: null },
-        { label: 'Total CTAs', value: m.cta.total, sub: `${m.cta.strong.length} strong · ${m.cta.weak.length} weak` },
-        { label: 'Internal Links', value: m.links.internal, sub: null },
-        { label: 'External Links', value: m.links.external, sub: null },
+      [
+        { label: 'Word Count', value: m.word_count.toLocaleString() },
+        { label: 'Headings', value: `H1: ${m.headings.h1}  H2: ${m.headings.h2}  H3: ${m.headings.h3}` },
+        { label: 'Total CTAs', value: m.cta.total, sub: `${m.cta.strong.length} strong \u00b7 ${m.cta.weak.length} weak` },
+        { label: 'Internal Links', value: m.links.internal },
+        { label: 'External Links', value: m.links.external },
         { label: 'Images', value: m.images.total, sub: `${m.images.missing_alt_percent}% missing alt` },
-      ];
-
-      cards.forEach(c => {
-        const div = document.createElement('div');
-        div.className = 'metric-card';
-        div.innerHTML = `
-          <div class="label">${c.label}</div>
-          <div class="value">${c.value}</div>
-          ${c.sub ? `<div class="sub">${c.sub}</div>` : ''}
-        `;
-        grid.appendChild(div);
+      ].forEach(c => {
+        const d = document.createElement('div'); d.className = 'metric-card';
+        d.innerHTML = `<div class="label">${c.label}</div><div class="value">${c.value}</div>${c.sub ? `<div class="sub">${c.sub}</div>` : ''}`;
+        grid.appendChild(d);
       });
 
-      // Meta box
-      const metaBox = $('metaBox');
-      const title = m.meta.title || '<span class="none">Not found</span>';
-      const desc  = m.meta.description || '<span class="none">Not found</span>';
-      metaBox.innerHTML = `
+      $('metaBox').innerHTML = `
         <h4>Meta Title</h4>
-        <div class="meta-val">${title}</div>
+        <div class="meta-val">${m.meta.title || '<span class="none">Not found</span>'}</div>
         <h4>Meta Description</h4>
-        <div class="meta-val">${desc}</div>
+        <div class="meta-val">${m.meta.description || '<span class="none">Not found</span>'}</div>
       `;
 
-      // CTA breakdown
       const ctaBox = $('ctaBox');
       ctaBox.innerHTML = '<h4>CTA Breakdown</h4>';
-      const groups = [
+      [
         { label: 'Strong CTAs', items: m.cta.strong, cls: 'strong' },
-        { label: 'Weak CTAs',   items: m.cta.weak,   cls: 'weak' },
+        { label: 'Weak CTAs', items: m.cta.weak, cls: 'weak' },
         { label: 'Neutral CTAs', items: m.cta.neutral, cls: 'neutral' },
-      ];
-      groups.forEach(g => {
-        if (g.items.length === 0) return;
-        const div = document.createElement('div');
-        div.className = 'cta-group';
-        div.innerHTML = `<div class="cta-group-label">${g.label} (${g.items.length})</div>`;
-        g.items.forEach(t => {
-          const tag = document.createElement('span');
-          tag.className = `cta-tag ${g.cls}`;
-          tag.textContent = t;
-          div.appendChild(tag);
-        });
-        ctaBox.appendChild(div);
+      ].forEach(g => {
+        if (!g.items.length) return;
+        const d = document.createElement('div'); d.className = 'cta-group';
+        d.innerHTML = `<div class="cta-group-label">${g.label} (${g.items.length})</div>`;
+        g.items.forEach(t => { const s = document.createElement('span'); s.className = `cta-tag ${g.cls}`; s.textContent = t; d.appendChild(s); });
+        ctaBox.appendChild(d);
       });
-      if (m.cta.total === 0) {
-        ctaBox.innerHTML += '<p style="color:var(--muted);font-size:0.85rem;margin-top:8px;">No CTAs detected on this page.</p>';
-      }
+      if (m.cta.total === 0) ctaBox.innerHTML += '<p style="color:var(--muted);font-size:0.85rem;margin-top:8px;">No CTAs detected.</p>';
     }
 
-    // ─── Render AI Analysis ───────────────────────────────────────────────
+    // ─── Render AI Analysis ───────────────────────────────────────────
 
     function renderAnalysis(analysis) {
-      const grid = $('analysisGrid');
-      grid.innerHTML = '';
-
-      const dims = [
-        { key: 'seo_structure',      title: 'SEO Structure' },
-        { key: 'messaging_clarity',   title: 'Messaging Clarity' },
-        { key: 'cta_usage',          title: 'CTA Usage' },
-        { key: 'content_depth',      title: 'Content Depth' },
-        { key: 'ux_concerns',        title: 'UX Concerns' },
-      ];
-
-      dims.forEach(d => {
+      const grid = $('analysisGrid'); grid.innerHTML = '';
+      [
+        { key: 'seo_structure', title: 'SEO Structure' },
+        { key: 'messaging_clarity', title: 'Messaging Clarity' },
+        { key: 'cta_usage', title: 'CTA Usage' },
+        { key: 'content_depth', title: 'Content Depth' },
+        { key: 'ux_concerns', title: 'UX Concerns' },
+      ].forEach(d => {
         const a = analysis[d.key];
-        const card = document.createElement('div');
-        card.className = 'analysis-card';
+        const card = document.createElement('div'); card.className = 'analysis-card';
         card.innerHTML = `
           <div class="card-header">
             <span class="card-title">${d.title}</span>
             <span class="score-badge ${scoreClass(a.score)}">${a.score}</span>
           </div>
           <div class="summary">${a.summary}</div>
-          <ul class="issues">
-            ${a.issues.map(i => `<li>${i}</li>`).join('')}
-          </ul>
+          <ul class="issues">${a.issues.map(i => `<li>${i}</li>`).join('')}</ul>
           <div class="metric-ref">${a.metric_reference}</div>
         `;
         grid.appendChild(card);
       });
     }
 
-    // ─── Render Recommendations ───────────────────────────────────────────
+    // ─── Render Recommendations ───────────────────────────────────────
 
     function renderRecommendations(recs) {
-      const container = $('recsContainer');
-      container.innerHTML = '';
-
-      // Sort by priority ascending
-      const sorted = [...recs].sort((a, b) => a.priority - b.priority);
-
-      sorted.forEach(r => {
-        const div = document.createElement('div');
-        div.className = 'rec-item';
-        div.innerHTML = `
+      const c = $('recsContainer'); c.innerHTML = '';
+      [...recs].sort((a, b) => a.priority - b.priority).forEach(r => {
+        const d = document.createElement('div'); d.className = 'rec-item';
+        d.innerHTML = `
           <div class="rec-priority pri-${r.priority}">${r.priority}</div>
           <div class="rec-body">
             <span class="rec-cat">${r.category}</span>
@@ -573,9 +437,58 @@
             <div class="rec-reason">${r.reason}</div>
           </div>
         `;
-        container.appendChild(div);
+        c.appendChild(d);
       });
     }
+
+    // ─── Chat ─────────────────────────────────────────────────────────
+
+    async function sendChat() {
+      const input = $('chatInput');
+      const msg = input.value.trim();
+      if (!msg || !currentAuditUrl) return;
+
+      input.value = '';
+      $('chatSend').disabled = true;
+
+      // Add user message
+      addChatMsg(msg, 'user');
+
+      // Add loading indicator
+      const loadingEl = addChatMsg('Thinking...', 'ai loading');
+
+      try {
+        const resp = await fetch('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg, audit_url: currentAuditUrl }),
+        });
+        const data = await resp.json();
+
+        // Replace loading with actual response
+        loadingEl.textContent = data.reply || data.error || 'No response.';
+        loadingEl.classList.remove('loading');
+
+      } catch (err) {
+        loadingEl.textContent = 'Failed to get a response. Try again.';
+        loadingEl.classList.remove('loading');
+      } finally {
+        $('chatSend').disabled = false;
+        $('chatInput').focus();
+      }
+    }
+
+    function addChatMsg(text, cls) {
+      const msgs = $('chatMessages');
+      const div = document.createElement('div');
+      div.className = `chat-msg ${cls}`;
+      div.textContent = text;
+      msgs.appendChild(div);
+      msgs.scrollTop = msgs.scrollHeight;
+      return div;
+    }
+
+    $('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
   </script>
 </body>
 </html>

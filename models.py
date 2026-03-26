@@ -1,16 +1,18 @@
 """
-models.py — Pydantic models for the Website Audit Tool.
+models.py — Pydantic models for the Website Audit Tool v2.
 
-Defines all typed data structures used across modules:
-- ScrapedMetrics / ScrapedError: output from scraper
-- AuditInsights: parsed AI analysis output
-- AuditRequest / AuditResponse: API request/response shapes
+All typed data structures used across modules:
+- ScrapedMetrics / ScrapedError: scraper output
+- AuditInsights: parsed AI analysis
+- ChatRequest / ChatResponse: follow-up conversation
+- PromptLog: full audit trail for prompt logging
+- API request/response shapes
 """
 
 from __future__ import annotations
 
 from typing import Optional
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field
 
 
 # ─── Scraper output models ───────────────────────────────────────────────────
@@ -24,9 +26,9 @@ class HeadingCounts(BaseModel):
 class CTADetail(BaseModel):
     """Breakdown of CTA (Call-To-Action) elements found on the page."""
     total: int = 0
-    weak: list[str] = Field(default_factory=list)      # e.g. "click here", "learn more"
-    strong: list[str] = Field(default_factory=list)     # e.g. "start free trial", "book a demo"
-    neutral: list[str] = Field(default_factory=list)    # everything else
+    weak: list[str] = Field(default_factory=list)
+    strong: list[str] = Field(default_factory=list)
+    neutral: list[str] = Field(default_factory=list)
 
 
 class LinkCounts(BaseModel):
@@ -37,7 +39,7 @@ class LinkCounts(BaseModel):
 class ImageStats(BaseModel):
     total: int = 0
     missing_alt: int = 0
-    missing_alt_percent: float = 0.0  # 0–100 scale, zero-safe
+    missing_alt_percent: float = 0.0
 
 
 class MetaInfo(BaseModel):
@@ -55,7 +57,7 @@ class ScrapedMetrics(BaseModel):
     links: LinkCounts = Field(default_factory=LinkCounts)
     images: ImageStats = Field(default_factory=ImageStats)
     meta: MetaInfo = Field(default_factory=MetaInfo)
-    page_text_extract: str = ""  # first ~1200 words of visible body text
+    page_text_extract: str = ""
 
 
 class ScrapedError(BaseModel):
@@ -68,15 +70,15 @@ class ScrapedError(BaseModel):
 # ─── AI output models ────────────────────────────────────────────────────────
 
 class DimensionAnalysis(BaseModel):
-    """Analysis of a single audit dimension (SEO, Messaging, etc.)."""
+    """Analysis of a single audit dimension."""
     score: int = Field(ge=1, le=10)
-    summary: str
-    issues: list[str]
-    metric_reference: str  # must cite actual numbers from scraped metrics
+    summary: str        # 1-2 concise sentences
+    issues: list[str]   # each issue = 1 short sentence with a cited number
+    metric_reference: str
 
 
 class AnalysisBlock(BaseModel):
-    """All five audit dimensions grouped together."""
+    """All five audit dimensions."""
     seo_structure: DimensionAnalysis
     messaging_clarity: DimensionAnalysis
     cta_usage: DimensionAnalysis
@@ -86,35 +88,48 @@ class AnalysisBlock(BaseModel):
 
 class Recommendation(BaseModel):
     priority: int = Field(ge=1, le=5)
-    category: str  # "SEO" | "Conversion" | "Clarity" | "UX" | "Accessibility"
-    action: str
-    reason: str
+    category: str
+    action: str      # 1 clear action sentence
+    reason: str      # 1 sentence why, citing a number
     metric_reference: str
 
 
 class AuditInsights(BaseModel):
-    """Full AI analysis output — parsed from Gemini structured JSON."""
+    """Full AI analysis output."""
     analysis: AnalysisBlock
-    recommendations: list[Recommendation]  # 3-5 items
+    recommendations: list[Recommendation]
+
+
+# ─── Chat models ─────────────────────────────────────────────────────────────
+
+class ChatRequest(BaseModel):
+    """User follow-up question about an audit result."""
+    message: str
+    audit_url: str  # which audit this chat refers to
+
+
+class ChatResponse(BaseModel):
+    """AI response to a follow-up question."""
+    reply: str
+    thinking_trace: Optional[str] = None
 
 
 # ─── API models ──────────────────────────────────────────────────────────────
 
 class AuditRequest(BaseModel):
-    url: str  # validated more strictly in main.py
+    url: str
 
 
 class AuditResponse(BaseModel):
-    """Successful audit response."""
     status: str = "success"
     url: str
     scraped_metrics: ScrapedMetrics
     ai_insights: AuditInsights
     screenshot_used: bool = False
+    log_id: str = ""  # identifier for the log folder
 
 
 class AuditErrorResponse(BaseModel):
-    """Returned when scraping itself fails."""
     status: str = "error"
     url: str
     code: int
@@ -122,7 +137,6 @@ class AuditErrorResponse(BaseModel):
 
 
 class AuditPartialResponse(BaseModel):
-    """Returned when scraping succeeds but AI analysis fails."""
     status: str = "partial"
     url: str
     scraped_metrics: ScrapedMetrics
@@ -130,15 +144,17 @@ class AuditPartialResponse(BaseModel):
     screenshot_used: bool = False
 
 
-# ─── Prompt log model (used by logger.py) ────────────────────────────────────
+# ─── Prompt log model ────────────────────────────────────────────────────────
 
 class PromptLog(BaseModel):
-    """Everything we want to persist for each /audit call."""
+    """Full audit trail saved for every /audit call."""
     timestamp: str
     url: str
-    scraped_metrics: dict          # full serialised ScrapedMetrics
+    scraped_metrics: dict
     system_prompt: str
     user_prompt: str
-    generation_config: dict        # model name, thinking budget, etc.
+    generation_config: dict
     raw_thinking_trace: Optional[str] = None
     raw_model_response: Optional[str] = None
+    screenshot_saved: bool = False
+    screenshot_path: Optional[str] = None

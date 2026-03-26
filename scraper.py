@@ -1,11 +1,11 @@
 """
 scraper.py — All scraping/extraction logic. Zero AI dependencies.
 
-Responsibilities:
-1. Fetch raw HTML via httpx (async, with real browser UA)
-2. Take a viewport screenshot via Playwright (headless Chromium)
-3. Parse HTML with BeautifulSoup to extract deterministic metrics
-4. Return ScrapedMetrics (success) or ScrapedError (failure)
+v2 changes:
+- Returns screenshot bytes (caller decides where to save)
+- Playwright fallback when httpx gets 403
+- Realistic browser headers
+- Safer hidden-element stripping
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Optional, Union
 from urllib.parse import urlparse, urljoin
 
 import httpx
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup
 
 from models import (
     ScrapedMetrics, ScrapedError,
@@ -30,7 +30,6 @@ USER_AGENT = (
     "Chrome/131.0.0.0 Safari/537.36"
 )
 
-# Full set of headers that mimic a real Chrome browser visit
 BROWSER_HEADERS = {
     "User-Agent": USER_AGENT,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
@@ -47,16 +46,15 @@ BROWSER_HEADERS = {
     "Upgrade-Insecure-Requests": "1",
 }
 
-HTTPX_TIMEOUT = 15.0  # seconds
+HTTPX_TIMEOUT = 15.0
 
-# CTA text patterns (lowercase) — used to identify action-oriented <a> tags
+# CTA detection patterns
 CTA_LINK_PATTERNS = re.compile(
     r"\b(get started|book|buy|sign up|try|start|request|schedule|contact|"
     r"register|subscribe|download|join|order|enroll|apply|claim|reserve)\b",
     re.IGNORECASE,
 )
 
-# Weak CTA text (exact matches after lowering + stripping)
 WEAK_CTA_TEXTS = {
     "click here", "here", "learn more", "read more", "submit", "go",
     "more", "see more", "view more", "details", "info", "continue",
@@ -70,12 +68,19 @@ async def scrape_page(url: str) -> tuple[Union[ScrapedMetrics, ScrapedError], Op
     Fetch, screenshot, and parse a URL.
     Returns (metrics_or_error, screenshot_bytes_or_None).
     """
-    # Step 1 — Fetch HTML
+    # Step 1 — Fetch HTML (httpx first, Playwright fallback on 403)
     html, status_code, error_msg = await _fetch_html(url)
+
+    # If httpx got 403, try Playwright as fallback (real browser bypasses basic WAFs)
+    if status_code == 403:
+        html_pw, status_pw, error_pw = await _fetch_html_playwright(url)
+        if error_pw is None and html_pw:
+            html, status_code, error_msg = html_pw, status_pw, None
+
     if error_msg is not None:
         return ScrapedError(url=url, status_code=status_code, message=error_msg), None
 
-    # Step 2 — Take screenshot (best-effort; failure → None)
+    # Step 2 — Take screenshot (best-effort)
     screenshot_bytes = await _take_screenshot(url)
 
     # Step 3 — Parse metrics from HTML
@@ -84,13 +89,10 @@ async def scrape_page(url: str) -> tuple[Union[ScrapedMetrics, ScrapedError], Op
     return metrics, screenshot_bytes
 
 
-# ─── HTML fetcher ─────────────────────────────────────────────────────────────
+# ─── HTML fetcher (httpx) ─────────────────────────────────────────────────────
 
 async def _fetch_html(url: str) -> tuple[Optional[str], int, Optional[str]]:
-    """
-    Returns (html_text, status_code, error_message).
-    error_message is None on success.
-    """
+    """Fast fetch via httpx. Returns (html, status_code, error_or_None)."""
     try:
         async with httpx.AsyncClient(
             follow_redirects=True,
@@ -118,25 +120,42 @@ async def _fetch_html(url: str) -> tuple[Optional[str], int, Optional[str]]:
         return None, 0, f"Unexpected fetch error: {str(exc)}"
 
 
-# ─── Playwright screenshot ────────────────────────────────────────────────────
+# ─── HTML fetcher (Playwright fallback) ───────────────────────────────────────
 
-async def _take_screenshot(url: str) -> Optional[bytes]:
-    """Capture a 1280×800 viewport screenshot using headless Chromium."""
+async def _fetch_html_playwright(url: str) -> tuple[Optional[str], int, Optional[str]]:
+    """Fallback: use a real headless browser to get past 403 blocks."""
     try:
         from playwright.async_api import async_playwright
 
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True)
             page = await browser.new_page(viewport={"width": 1280, "height": 800})
-            # Navigate with a generous timeout — some pages are slow
+            response = await page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+            await page.wait_for_timeout(2000)
+            html = await page.content()
+            status = response.status if response else 200
+            await browser.close()
+            return html, status, None
+    except Exception as exc:
+        return None, 0, f"Playwright fallback failed: {str(exc)}"
+
+
+# ─── Playwright screenshot ────────────────────────────────────────────────────
+
+async def _take_screenshot(url: str) -> Optional[bytes]:
+    """Capture a 1280x800 viewport screenshot as PNG bytes."""
+    try:
+        from playwright.async_api import async_playwright
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True)
+            page = await browser.new_page(viewport={"width": 1280, "height": 800})
             await page.goto(url, wait_until="domcontentloaded", timeout=20_000)
-            # Small wait for late-loading hero images / JS renders
             await page.wait_for_timeout(2000)
             screenshot = await page.screenshot(type="png")
             await browser.close()
             return screenshot
     except Exception:
-        # Playwright not installed or page failed — gracefully skip
         return None
 
 
@@ -145,53 +164,32 @@ async def _take_screenshot(url: str) -> Optional[bytes]:
 def _parse_metrics(url: str, status_code: int, html: str) -> ScrapedMetrics:
     """Extract all deterministic metrics from raw HTML."""
     soup = BeautifulSoup(html, "lxml")
-
-    # Remove <script>, <style>, and hidden elements before text extraction
     clean_soup = _strip_invisible(soup)
 
     body_text = clean_soup.get_text(separator=" ", strip=True)
     words = body_text.split()
-    word_count = len(words)
-
-    # First 1200 words of visible text — used as AI context
-    page_text_extract = " ".join(words[:1200])
-
-    headings = _count_headings(soup)
-    cta = _extract_ctas(soup)
-    links = _count_links(url, soup)
-    images = _count_images(soup)
-    meta = _extract_meta(soup)
 
     return ScrapedMetrics(
         url=url,
         status_code=status_code,
-        word_count=word_count,
-        headings=headings,
-        cta=cta,
-        links=links,
-        images=images,
-        meta=meta,
-        page_text_extract=page_text_extract,
+        word_count=len(words),
+        headings=_count_headings(soup),
+        cta=_extract_ctas(soup),
+        links=_count_links(url, soup),
+        images=_count_images(soup),
+        meta=_extract_meta(soup),
+        page_text_extract=" ".join(words[:1200]),
     )
 
 
 def _strip_invisible(soup: BeautifulSoup) -> BeautifulSoup:
-    """
-    Return a copy of the soup with <script>, <style>, and hidden elements removed.
-    Hidden = inline style containing display:none or visibility:hidden.
-    """
-    from copy import copy
-    # Work on a deep copy so the original soup stays intact for heading/link parsing
-    import copy as copy_mod
-    clean = copy_mod.copy(soup)
-    # BeautifulSoup doesn't deep-copy well; re-parse instead
+    """Remove scripts, styles, and hidden elements from a copy of the soup."""
     clean = BeautifulSoup(str(soup), "lxml")
 
     for tag in clean.find_all(["script", "style", "noscript"]):
         tag.decompose()
 
-    # Collect hidden tags first, THEN decompose — decomposing during iteration
-    # can destroy child tags and cause 'NoneType' errors on the next iteration
+    # Collect hidden tags first, THEN decompose to avoid iterator corruption
     hidden_tags = []
     for tag in clean.find_all(True):
         try:
@@ -220,21 +218,14 @@ def _count_headings(soup: BeautifulSoup) -> HeadingCounts:
 
 
 def _extract_ctas(soup: BeautifulSoup) -> CTADetail:
-    """
-    Find CTAs from:
-    - All <button> elements
-    - <a> tags whose class contains CTA-like keywords or whose text matches action patterns
-    Classify each as weak / strong / neutral.
-    """
+    """Find and classify CTAs from buttons and action-oriented links."""
     cta_texts: list[str] = []
 
-    # All buttons count as CTAs
     for btn in soup.find_all("button"):
         text = btn.get_text(strip=True)
         if text:
             cta_texts.append(text)
 
-    # <a> tags that look like CTAs
     cta_class_keywords = {"btn", "button", "cta", "action"}
     for a_tag in soup.find_all("a"):
         classes = " ".join(a_tag.get("class", [])).lower()
@@ -249,14 +240,12 @@ def _extract_ctas(soup: BeautifulSoup) -> CTADetail:
             if text:
                 cta_texts.append(text)
 
-    # Classify
     weak, strong, neutral = [], [], []
     for text in cta_texts:
         lower = text.lower().strip()
         if lower in WEAK_CTA_TEXTS:
             weak.append(text)
         elif len(lower.split()) >= 2:
-            # Multi-word action phrases are considered strong
             strong.append(text)
         else:
             neutral.append(text)
@@ -265,25 +254,16 @@ def _extract_ctas(soup: BeautifulSoup) -> CTADetail:
 
 
 def _count_links(page_url: str, soup: BeautifulSoup) -> LinkCounts:
-    """Classify links as internal or external based on the page's base domain."""
     parsed_base = urlparse(page_url)
     base_domain = parsed_base.netloc.lower()
-
-    internal = 0
-    external = 0
+    internal = external = 0
 
     for a_tag in soup.find_all("a", href=True):
         href = a_tag["href"].strip()
-
-        # Skip anchors, javascript:, mailto:, tel:
         if href.startswith(("#", "javascript:", "mailto:", "tel:")):
             continue
-
-        # Resolve relative URLs
         full_url = urljoin(page_url, href)
-        parsed = urlparse(full_url)
-        link_domain = parsed.netloc.lower()
-
+        link_domain = urlparse(full_url).netloc.lower()
         if link_domain == base_domain or link_domain == "":
             internal += 1
         else:
@@ -293,24 +273,17 @@ def _count_links(page_url: str, soup: BeautifulSoup) -> LinkCounts:
 
 
 def _count_images(soup: BeautifulSoup) -> ImageStats:
-    """Count total images and those missing meaningful alt text."""
     imgs = soup.find_all("img")
     total = len(imgs)
     missing = sum(1 for img in imgs if not img.get("alt", "").strip())
-
-    # Zero-safe percentage
     pct = (missing / total * 100) if total > 0 else 0.0
-
     return ImageStats(total=total, missing_alt=missing, missing_alt_percent=round(pct, 1))
 
 
 def _extract_meta(soup: BeautifulSoup) -> MetaInfo:
-    """Pull title and meta description (with OG fallback)."""
-    # Title
     title_tag = soup.find("title")
     title = title_tag.get_text(strip=True) if title_tag else None
 
-    # Description: <meta name="description"> → <meta property="og:description"> → None
     desc = None
     meta_desc = soup.find("meta", attrs={"name": "description"})
     if meta_desc and meta_desc.get("content"):

@@ -1,15 +1,11 @@
 """
-main.py — FastAPI application with a single POST /audit endpoint.
+main.py — FastAPI app with /audit and /chat endpoints.
 
-Flow:
-  1. Validate the incoming URL
-  2. Scrape the page (HTML + screenshot)
-  3. Run AI analysis on the scraped metrics
-  4. Log the full prompt interaction
-  5. Return structured JSON (success / partial / error)
-
-The app NEVER returns a raw 500 — every failure path is caught
-and returned as a structured JSON response.
+v2 changes:
+- POST /chat endpoint for follow-up conversation about audit results
+- Saves screenshots + scraped metrics to log folders
+- In-memory audit store for chat context
+- Never returns 500 — all errors are structured JSON
 """
 
 from __future__ import annotations
@@ -23,19 +19,18 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 
 from models import (
-    AuditRequest,
-    AuditResponse,
-    AuditErrorResponse,
-    AuditPartialResponse,
-    ScrapedMetrics,
-    ScrapedError,
+    AuditRequest, AuditResponse, AuditErrorResponse, AuditPartialResponse,
+    ScrapedMetrics, ScrapedError, ChatRequest, ChatResponse,
 )
 from scraper import scrape_page
-from ai_analyzer import analyze_page
-from logger import save_prompt_log
+from ai_analyzer import analyze_page, chat_followup
+from logger import create_log_folder, save_screenshot, save_scraped_metrics, save_prompt_log
 
 
-# ─── Lifespan — placeholder for future startup/shutdown hooks ────────────────
+# ─── In-memory store for audit results (enables chat follow-ups) ──────────────
+# Maps audit_url -> { "metrics": dict, "insights": dict, "chat_history": list }
+_audit_store: dict[str, dict] = {}
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -44,28 +39,25 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="AI Website Audit Tool",
-    description="Scrape a webpage, extract metrics, and get AI-powered UX/SEO insights.",
-    version="1.0.0",
+    description="Scrape a webpage, extract metrics, get AI insights, and chat about the results.",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
-# Serve the frontend
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
-# ─── URL validation helper ────────────────────────────────────────────────────
+# ─── URL validation ───────────────────────────────────────────────────────────
 
 _URL_REGEX = re.compile(
-    r"^https?://"           # scheme
-    r"[a-zA-Z0-9\-.]+"     # domain
-    r"(\.[a-zA-Z]{2,})"    # TLD
-    r"(:\d+)?"             # optional port
-    r"(/.*)?$"              # optional path
+    r"^https?://"
+    r"[a-zA-Z0-9\-.]+"
+    r"(\.[a-zA-Z]{2,})"
+    r"(:\d+)?"
+    r"(/.*)?$"
 )
 
-
 def _is_valid_url(url: str) -> bool:
-    """Basic URL format validation — must be http(s) with a real-looking domain."""
     return bool(_URL_REGEX.match(url))
 
 
@@ -73,13 +65,8 @@ def _is_valid_url(url: str) -> bool:
 
 @app.post("/audit")
 async def audit(request: AuditRequest):
-    """
-    Main endpoint. Accepts a URL, scrapes it, runs AI analysis,
-    and returns the full audit report.
-    """
     url = request.url.strip()
 
-    # ── 1. Validate URL ──────────────────────────────────────────────────
     if not _is_valid_url(url):
         return JSONResponse(
             status_code=422,
@@ -88,7 +75,7 @@ async def audit(request: AuditRequest):
             ).model_dump(),
         )
 
-    # ── 2. Scrape the page ───────────────────────────────────────────────
+    # ── Scrape ────────────────────────────────────────────────────────────
     try:
         result, screenshot = await scrape_page(url)
     except Exception as exc:
@@ -99,7 +86,6 @@ async def audit(request: AuditRequest):
             ).model_dump(),
         )
 
-    # If scraper returned an error model, stop here
     if isinstance(result, ScrapedError):
         return JSONResponse(
             status_code=200,
@@ -111,58 +97,126 @@ async def audit(request: AuditRequest):
     metrics: ScrapedMetrics = result
     screenshot_used = screenshot is not None
 
-    # ── 3. Run AI analysis ───────────────────────────────────────────────
+    # ── Create log folder and save artifacts ──────────────────────────────
+    try:
+        log_id, log_folder = create_log_folder(url)
+        save_scraped_metrics(log_folder, metrics)
+
+        screenshot_path = None
+        if screenshot:
+            screenshot_path = save_screenshot(log_folder, screenshot)
+    except Exception:
+        log_id = ""
+        log_folder = None
+        screenshot_path = None
+
+    # ── AI analysis ───────────────────────────────────────────────────────
     try:
         analysis_result = await analyze_page(metrics, screenshot)
     except Exception as exc:
-        # AI failed — return partial response with metrics only
-        # Still log what we can
-        try:
-            save_prompt_log(
-                url=url,
-                metrics=metrics,
-                user_prompt="(AI call failed before prompt was sent)",
-                raw_thinking_trace=None,
-                raw_model_response=None,
-            )
-        except Exception:
-            pass  # logging failure shouldn't block the response
+        # Save what we can even if AI fails
+        if log_folder:
+            try:
+                save_prompt_log(
+                    folder=log_folder, url=url, metrics=metrics,
+                    user_prompt="(AI call failed)",
+                    raw_thinking_trace=None, raw_model_response=None,
+                    screenshot_saved=screenshot_used, screenshot_path=screenshot_path,
+                )
+            except Exception:
+                pass
 
         return JSONResponse(
             status_code=200,
             content=AuditPartialResponse(
-                url=url,
-                scraped_metrics=metrics,
+                url=url, scraped_metrics=metrics,
                 ai_error=f"AI analysis failed: {str(exc)}",
                 screenshot_used=screenshot_used,
             ).model_dump(),
         )
 
-    # ── 4. Log the full interaction ──────────────────────────────────────
-    try:
-        save_prompt_log(
-            url=url,
-            metrics=metrics,
-            user_prompt=analysis_result.user_prompt,
-            raw_thinking_trace=analysis_result.raw_thinking_trace,
-            raw_model_response=analysis_result.raw_model_response,
-        )
-    except Exception:
-        pass  # logging failure is non-critical
+    # ── Save prompt log ───────────────────────────────────────────────────
+    if log_folder:
+        try:
+            save_prompt_log(
+                folder=log_folder, url=url, metrics=metrics,
+                user_prompt=analysis_result.user_prompt,
+                raw_thinking_trace=analysis_result.raw_thinking_trace,
+                raw_model_response=analysis_result.raw_model_response,
+                screenshot_saved=screenshot_used, screenshot_path=screenshot_path,
+            )
+        except Exception:
+            pass
 
-    # ── 5. Return success response ───────────────────────────────────────
+    # ── Store audit context for chat ──────────────────────────────────────
+    _audit_store[url] = {
+        "metrics": metrics.model_dump(),
+        "insights": analysis_result.insights.model_dump(),
+        "chat_history": [],
+    }
+
+    # ── Return response ───────────────────────────────────────────────────
     return JSONResponse(
         status_code=200,
         content=AuditResponse(
-            url=url,
-            scraped_metrics=metrics,
+            url=url, scraped_metrics=metrics,
             ai_insights=analysis_result.insights,
-            screenshot_used=screenshot_used,
+            screenshot_used=screenshot_used, log_id=log_id,
         ).model_dump(),
     )
 
 
-# ─── Root redirect to frontend ───────────────────────────────────────────────
+# ─── POST /chat ──────────────────────────────────────────────────────────────
+
+@app.post("/chat")
+async def chat(request: ChatRequest):
+    """Handle follow-up questions about an audit result."""
+    audit_url = request.audit_url.strip()
+    message = request.message.strip()
+
+    if not message:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Message cannot be empty."},
+        )
+
+    # Check if we have audit context for this URL
+    if audit_url not in _audit_store:
+        return JSONResponse(
+            status_code=404,
+            content={"error": "No audit found for this URL. Run an audit first."},
+        )
+
+    store = _audit_store[audit_url]
+
+    try:
+        reply, thinking_trace = await chat_followup(
+            message=message,
+            audit_context=store,
+            chat_history=store["chat_history"],
+        )
+
+        # Append to chat history for context continuity
+        store["chat_history"].append({"role": "user", "text": message})
+        store["chat_history"].append({"role": "model", "text": reply})
+
+        # Keep history manageable (last 20 messages)
+        if len(store["chat_history"]) > 20:
+            store["chat_history"] = store["chat_history"][-20:]
+
+        return JSONResponse(
+            status_code=200,
+            content=ChatResponse(reply=reply, thinking_trace=thinking_trace).model_dump(),
+        )
+
+    except Exception as exc:
+        return JSONResponse(
+            status_code=200,
+            content=ChatResponse(reply=f"Sorry, I couldn't process that: {str(exc)}").model_dump(),
+        )
+
+
+# ─── Root redirect ────────────────────────────────────────────────────────────
 
 @app.get("/")
 async def root():
