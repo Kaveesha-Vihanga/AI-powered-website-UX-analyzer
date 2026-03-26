@@ -105,7 +105,11 @@ async def audit(request: AuditRequest):
         screenshot_path = None
         if screenshot:
             screenshot_path = save_screenshot(log_folder, screenshot)
-    except Exception:
+            print(f"[LOG] Screenshot saved to {screenshot_path}")
+        else:
+            print("[LOG] No screenshot captured — Playwright may have failed")
+    except Exception as exc:
+        print(f"[LOG] Failed to save log artifacts: {exc}")
         log_id = ""
         log_folder = None
         screenshot_path = None

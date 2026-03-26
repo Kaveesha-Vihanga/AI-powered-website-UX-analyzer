@@ -154,8 +154,10 @@ async def _take_screenshot(url: str) -> Optional[bytes]:
             await page.wait_for_timeout(2000)
             screenshot = await page.screenshot(type="png")
             await browser.close()
+            print(f"[SCREENSHOT] Captured {len(screenshot)} bytes for {url}")
             return screenshot
-    except Exception:
+    except Exception as exc:
+        print(f"[SCREENSHOT] Failed for {url}: {exc}")
         return None
 
 
